@@ -41,6 +41,39 @@ def get_books(status: Optional[str] = None):
         return [b for b in books_db if b["status"] == status]
     return books_db
 
+@app.get("/books/stats")
+def get_stats():
+    total = len(books_db)
+    
+    # Initialize counts for each status type
+    counts = {
+        "reading": 0,
+        "read": 0,
+        "want_to_read": 0
+    }
+    
+    ratings_sum = 0
+    read_books_with_rating = 0
+    
+    for book in books_db:
+        status = book["status"]
+        if status in counts:
+            counts[status] += 1
+        
+        # Calculate sum of ratings for read books
+        if status == "read" and book.get("rating") is not None:
+            ratings_sum += book["rating"]
+            read_books_with_rating += 1
+            
+    # Avoid division by zero if there are no rated books
+    average_rating = (ratings_sum / read_books_with_rating) if read_books_with_rating > 0 else 0.0
+    
+    return {
+        "total_books": total,
+        "status_counts": counts,
+        "average_rating": round(average_rating, 2)
+    }
+
 @app.get("/books/{book_id}")
 def get_book(book_id: int):
     # Find the book with matching id

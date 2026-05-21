@@ -9,3 +9,29 @@ def read_root():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+from pydantic import BaseModel
+from typing import Optional
+
+# Pydantic models for validation
+class BookCreate(BaseModel):
+    title: str
+    author: str
+    status: str = "want_to_read"  # "reading", "read", "want_to_read"
+    rating: Optional[int] = None  # 1-5, only if status is "read"
+
+class BookUpdate(BaseModel):
+    status: Optional[str] = None
+    rating: Optional[int] = None
+
+# In-memory storage
+books_db = []
+next_id = 1
+
+@app.get("/books")
+def get_books(status: Optional[str] = None):
+    if status:
+        # Filter by status query parameter
+        # Example: GET /books?status=reading
+        return [b for b in books_db if b["status"] == status]
+    return books_db

@@ -11,22 +11,17 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Book Tracker API", version="2.0.0")
 
-# Temporary in-memory storage (to be removed in Step 3)
-books_db = []
-next_id = 1
-
-
-@app.get("/books")
-def get_books(status: Optional[str] = None):
+@app.get("/books", response_model=list[BookResponse])
+def get_books(status: Optional[str] = None, db: Session = Depends(get_db)):
+    query = db.query(Book)
     if status:
-        # Filter by status query parameter
-        # Example: GET /books?status=reading
-        return [b for b in books_db if b["status"] == status]
-    return books_db
+        query = query.filter(Book.status == status)
+    return query.all()
 
 @app.get("/books/stats")
-def get_stats():
-    total = len(books_db)
+def get_stats(db: Session = Depends(get_db)):
+    books = db.query(Book).all()
+    total = len(books)
     
     # Initialize counts for each status type
     counts = {
@@ -38,14 +33,14 @@ def get_stats():
     ratings_sum = 0
     read_books_with_rating = 0
     
-    for book in books_db:
-        status = book["status"]
+    for book in books:
+        status = book.status
         if status in counts:
             counts[status] += 1
         
         # Calculate sum of ratings for read books
-        if status == "read" and book.get("rating") is not None:
-            ratings_sum += book["rating"]
+        if status == "read" and book.rating is not None:
+            ratings_sum += book.rating
             read_books_with_rating += 1
             
     # Avoid division by zero if there are no rated books
@@ -57,40 +52,30 @@ def get_stats():
         "average_rating": round(average_rating, 2)
     }
 
-@app.get("/books/{book_id}")
-def get_book(book_id: int):
-    # Find the book with matching id
-    book = next((b for b in books_db if b["id"] == book_id), None)
+@app.get("/books/{book_id}", response_model=BookResponse)
+def get_book(book_id: int, db: Session = Depends(get_db)):
+    book = db.query(Book).filter(Book.id == book_id).first()
     if not book:
         raise HTTPException(status_code=404, detail="Book not found")
     return book
 
-@app.post("/books", status_code=201)
-def create_book(book: BookCreate):
-    global next_id
-    # Create a dict from the Pydantic model + add id
-    book_dict = book.model_dump()
-    book_dict["id"] = next_id
-    
-    # Append to books_db
-    books_db.append(book_dict)
-    
-    # Increment next_id
-    next_id += 1
-    
-    # Return the created book
-    return book_dict
+@app.post("/books", response_model=BookResponse, status_code=201)
+def create_book(data: BookCreate, db: Session = Depends(get_db)):
+    book = Book(**data.model_dump())
+    db.add(book)
+    db.commit()
+    db.refresh(book)
+    return book
 
-@app.put("/books/{book_id}")
-def update_book(book_id: int, updates: BookUpdate):
-    # Find the book
-    book = next((b for b in books_db if b["id"] == book_id), None)
+@app.put("/books/{book_id}", response_model=BookResponse)
+def update_book(book_id: int, updates: BookUpdate, db: Session = Depends(get_db)):
+    book = db.query(Book).filter(Book.id == book_id).first()
     if not book:
         raise HTTPException(status_code=404, detail="Book not found")
         
     # Evaluate final state to satisfy business logic validation
-    final_status = updates.status if updates.status is not None else book["status"]
-    final_rating = updates.rating if updates.rating is not None else book["rating"]
+    final_status = updates.status if updates.status is not None else book.status
+    final_rating = updates.rating if updates.rating is not None else book.rating
     
     # Cross-field validation for partial updates
     if final_rating is not None and final_status != "read":
@@ -101,19 +86,20 @@ def update_book(book_id: int, updates: BookUpdate):
 
     # Update only the fields that are provided (not None)
     if updates.status is not None:
-        book["status"] = updates.status
+        book.status = updates.status
     if updates.rating is not None:
-        book["rating"] = updates.rating
+        book.rating = updates.rating
         
+    db.commit()
+    db.refresh(book)
     return book
 
 @app.delete("/books/{book_id}")
-def delete_book(book_id: int):
-    # Find the book by id and remove it
-    for index, book in enumerate(books_db):
-        if book["id"] == book_id:
-            deleted_book = books_db.pop(index)
-            return {"message": f"Book '{deleted_book['title']}' deleted successfully"}
-            
-    # Return 404 if not found
-    raise HTTPException(status_code=404, detail="Book not found")
+def delete_book(book_id: int, db: Session = Depends(get_db)):
+    book = db.query(Book).filter(Book.id == book_id).first()
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+        
+    db.delete(book)
+    db.commit()
+    return {"message": f"Book '{book.title}' deleted successfully"}

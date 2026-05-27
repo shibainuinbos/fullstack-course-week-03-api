@@ -1,37 +1,20 @@
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field, model_validator
-from typing import Optional, Literal
+from fastapi import FastAPI, HTTPException, Depends
+from sqlalchemy.orm import Session
+from typing import Optional
 
-app = FastAPI(title="Book Tracker API", version="1.0.0")
+from database import get_db, engine
+from models import Book, Base
+from schemas import BookCreate, BookUpdate, BookResponse
 
-@app.get("/")
-def read_root():
-    return {"message": "Welcome to Book Tracker API"}
+# Create tables in the database (if they don't exist yet)
+Base.metadata.create_all(bind=engine)
 
-@app.get("/health")
-def health():
-    return {"status": "ok"}
+app = FastAPI(title="Book Tracker API", version="2.0.0")
 
-# Pydantic models for validation
-class BookCreate(BaseModel):
-    title: str
-    author: str
-    status: Literal["reading", "read", "want_to_read"] = "want_to_read"
-    rating: Optional[int] = Field(default=None, ge=1, le=5)
-
-    @model_validator(mode="after")
-    def validate_rating_status(self) -> "BookCreate":
-        if self.rating is not None and self.status != "read":
-            raise ValueError("Rating can only be set if status is 'read'")
-        return self
-
-class BookUpdate(BaseModel):
-    status: Optional[Literal["reading", "read", "want_to_read"]] = None
-    rating: Optional[int] = Field(default=None, ge=1, le=5)
-
-# In-memory storage
+# Temporary in-memory storage (to be removed in Step 3)
 books_db = []
 next_id = 1
+
 
 @app.get("/books")
 def get_books(status: Optional[str] = None):
